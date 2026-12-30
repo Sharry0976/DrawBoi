@@ -103,7 +103,9 @@ export class VoiceManager {
 
   _loadVolume() {
     try {
-      const val = Number(localStorage.getItem(VOLUME_STORAGE_KEY));
+      const raw = localStorage.getItem(VOLUME_STORAGE_KEY);
+      if (raw === null || raw === '') return 0.85;
+      const val = Number(raw);
       if (Number.isFinite(val) && val >= 0 && val <= 1) return val;
     } catch {
       // ignore
