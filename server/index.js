@@ -7,6 +7,7 @@ const { Server } = require('socket.io');
 
 const { RoomManager } = require('./game/RoomManager');
 const { createRoomCallbacks, registerSocketHandlers } = require('./socket/registerHandlers');
+const { createIceServerProvider } = require('./utils/iceServers');
 
 function createAppServer() {
   const app = express();
@@ -17,6 +18,7 @@ function createAppServer() {
   });
 
   const roomManager = new RoomManager(createRoomCallbacks(io));
+  const getIceConfig = createIceServerProvider();
 
   app.disable('x-powered-by');
   app.use(express.static(path.join(__dirname, '..', 'public')));
@@ -27,6 +29,21 @@ function createAppServer() {
       rooms: roomManager.count,
       uptime: Math.floor(process.uptime()),
     });
+  });
+
+  app.get('/api/ice-servers', async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const iceConfig = await getIceConfig();
+      res.status(200).json(iceConfig);
+    } catch {
+      res.status(200).json({
+        iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }],
+        iceTransportPolicy: 'all',
+        turnConfigured: false,
+        provider: 'stun-default',
+      });
+    }
   });
 
   // Fallback to SPA entry for client-side routes like /?room=CODE

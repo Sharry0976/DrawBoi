@@ -29,4 +29,12 @@ This repo includes [render.yaml](./render.yaml) for one-click Render Web Service
 - **Start Command:** `npm start`
 - **Health Check:** `/health`
 
+### Optional: TURN Server for Voice Chat
+WebRTC voice chat works out of the box on most Wi-Fi networks using Google STUN. For reliable voice across mobile data and strict firewalls, configure **one** of these providers in Render **Environment** (see [.env.example](./.env.example)):
+1. **Cloudflare Realtime TURN (recommended, ephemeral keys):** `CLOUDFLARE_TURN_KEY_ID` + `CLOUDFLARE_TURN_API_TOKEN`
+2. **Metered.ca TURN API:** `METERED_DOMAIN` + `METERED_API_KEY`
+3. **Static TURN (coturn, Xirsys, Metered static, etc.):** `TURN_URLS` (comma-separated) + `TURN_USERNAME` + `TURN_CREDENTIAL`
+
+The server exposes `GET /api/ice-servers` with short-lived caching (never exposing API keys to clients). Set `FORCE_TURN_RELAY=true` temporarily if you want to verify TURN relay traffic end-to-end.
+
 For full details, see [docs/documentation.md](./docs/documentation.md) and [docs/architecture.md](./docs/architecture.md).

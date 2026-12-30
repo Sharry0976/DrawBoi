@@ -9,3 +9,20 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      # Optional TURN relay credentials (set values in Render Dashboard → Environment)
+      - key: CLOUDFLARE_TURN_KEY_ID
+        sync: false
+      - key: CLOUDFLARE_TURN_API_TOKEN
+        sync: false
+      - key: METERED_DOMAIN
+        sync: false
+      - key: METERED_API_KEY
+        sync: false
+      - key: TURN_URLS
+        sync: false
+      - key: TURN_USERNAME
+        sync: false
+      - key: TURN_CREDENTIAL
+        sync: false
+      - key: FORCE_TURN_RELAY
+        sync: false

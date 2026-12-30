@@ -1,6 +1,5 @@
-const ICE_SERVERS = [
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' },
+const FALLBACK_ICE_SERVERS = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
 ];
 
 const MODE_STORAGE_KEY = 'drawboi_voice_mode';
@@ -16,6 +15,10 @@ export class VoiceManager {
     this.onStateChange = onStateChange || (() => {});
     this.onSpeakingChange = onSpeakingChange || (() => {});
     this.onNotice = onNotice || (() => {});
+
+    this.rtcConfig = { iceServers: FALLBACK_ICE_SERVERS, iceTransportPolicy: 'all' };
+    this.turnConfigured = false;
+    this.iceProvider = 'stun-default';
 
     this.myPlayerId = null;
     this.joined = false;
@@ -73,6 +76,8 @@ export class VoiceManager {
       mode: this.mode,
       pttActive: this.pttActive,
       masterVolume: this.masterVolume,
+      turnConfigured: this.turnConfigured,
+      iceProvider: this.iceProvider,
       peerCount: this.peers.size,
       peers: [...this.peers.entries()].map(([id, peer]) => ({
         playerId: id,
@@ -177,12 +182,34 @@ export class VoiceManager {
     }
   }
 
+  async _loadIceConfig() {
+    try {
+      const res = await fetch('/api/ice-servers', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data?.iceServers) && data.iceServers.length > 0) {
+        this.rtcConfig = {
+          iceServers: data.iceServers,
+          iceTransportPolicy: data.iceTransportPolicy === 'relay' ? 'relay' : 'all',
+        };
+        this.turnConfigured = Boolean(data.turnConfigured);
+        this.iceProvider = typeof data.provider === 'string' ? data.provider : 'stun-default';
+      }
+    } catch {
+      this.rtcConfig = { iceServers: FALLBACK_ICE_SERVERS, iceTransportPolicy: 'all' };
+      this.turnConfigured = false;
+      this.iceProvider = 'stun-default';
+    }
+  }
+
   async joinVoice() {
     if (this.joined) return;
     this._ensureAudioContext();
 
     this.listenOnly = false;
     this.localStream = null;
+
+    const icePromise = this._loadIceConfig();
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       this.listenOnly = true;
@@ -202,6 +229,8 @@ export class VoiceManager {
         this.onNotice('Mic blocked or missing — joined voice in listen-only mode.', 'info');
       }
     }
+
+    await icePromise;
 
     this.joined = true;
     this.muted = false;
@@ -349,7 +378,7 @@ export class VoiceManager {
       return this.peers.get(targetPlayerId);
     }
 
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const pc = new RTCPeerConnection(this.rtcConfig);
     const audioEl = document.createElement('audio');
     audioEl.autoplay = true;
     audioEl.playsInline = true;

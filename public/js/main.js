@@ -144,6 +144,7 @@ const els = {
   voiceMasterVolume: document.getElementById('voice-master-volume'),
   voiceMasterVolumeVal: document.getElementById('voice-master-volume-val'),
   voicePeersList: document.getElementById('voice-peers-list'),
+  voiceRelayStatus: document.getElementById('voice-relay-status'),
   btnVoiceJoin: document.getElementById('btn-voice-join'),
   voiceActiveControls: document.getElementById('voice-active-controls'),
   btnVoiceMute: document.getElementById('btn-voice-mute'),
@@ -640,6 +641,11 @@ function renderVoiceDock() {
   const volPct = Math.round(v.masterVolume * 100);
   els.voiceMasterVolume.value = String(volPct);
   els.voiceMasterVolumeVal.textContent = `${volPct}%`;
+  if (els.voiceRelayStatus) {
+    els.voiceRelayStatus.textContent = v.turnConfigured
+      ? `Relay: TURN active (${v.iceProvider})`
+      : 'Relay: STUN only (add TURN env vars for strict Wi-Fi)';
+  }
 
   renderVoicePeersList();
 }
