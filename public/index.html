@@ -372,6 +372,9 @@
         <button id="btn-voice-unlock" class="voice-mini-btn" type="button">Unlock</button>
       </div>
       <p id="voice-relay-status" class="voice-popover-note">Relay: checking...</p>
+      <div class="voice-popover-actions">
+        <button id="btn-voice-retry" class="voice-mini-btn" type="button">Retry Audio</button>
+      </div>
       <p class="voice-popover-note">PTT key: hold <kbd>V</kbd> (when not typing)</p>
     </div>
 
@@ -382,6 +385,7 @@
       </button>
 
       <div id="voice-active-controls" class="voice-active-controls hidden">
+        <button id="btn-voice-enable-audio" class="btn btn-sm btn-accent hidden" type="button" title="Unblock browser audio playback">Enable Audio</button>
         <button id="btn-voice-mute" class="btn btn-sm btn-ghost" type="button" title="Toggle mute">Mic On</button>
         <button id="btn-voice-ptt" class="btn btn-sm btn-accent hidden" type="button" title="Hold to talk (or hold V)">Hold to Talk</button>
         <button id="btn-voice-mode" class="btn btn-sm btn-ghost" type="button" title="Switch Open Mic / Push-to-Talk">Open</button>

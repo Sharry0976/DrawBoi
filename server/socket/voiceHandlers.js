@@ -108,6 +108,8 @@ function registerVoiceHandlers(io, socket, roomManager, allowVoiceEvent, getIceC
     player.voiceJoined = true;
     player.voiceMuted = listenOnly ? true : muted;
 
+    console.log(`[voice] ${player.name} joined voice in ${room.code} (listenOnly=${listenOnly}, peers=${existingPeers.length})`);
+
     // Tell the newcomer which voice peers to initiate WebRTC offers toward.
     socket.emit('voice:peers', { peers: existingPeers });
 
@@ -165,15 +167,20 @@ function registerVoiceHandlers(io, socket, roomManager, allowVoiceEvent, getIceC
     if (!pair) return;
     if (!isValidCandidate(data.candidate) || !data.candidate.candidate) return;
 
+    const candidateOut = {
+      candidate: data.candidate.candidate,
+      sdpMid: typeof data.candidate.sdpMid === 'string' ? data.candidate.sdpMid : null,
+      sdpMLineIndex: Number.isInteger(data.candidate.sdpMLineIndex)
+        ? data.candidate.sdpMLineIndex
+        : null,
+    };
+    if (typeof data.candidate.usernameFragment === 'string') {
+      candidateOut.usernameFragment = data.candidate.usernameFragment;
+    }
+
     io.to(pair.target.socketId).emit('voice:ice', {
       fromPlayerId: pair.sender.id,
-      candidate: {
-        candidate: data.candidate.candidate,
-        sdpMid: typeof data.candidate.sdpMid === 'string' ? data.candidate.sdpMid : null,
-        sdpMLineIndex: Number.isInteger(data.candidate.sdpMLineIndex)
-          ? data.candidate.sdpMLineIndex
-          : null,
-      },
+      candidate: candidateOut,
     });
   });
 

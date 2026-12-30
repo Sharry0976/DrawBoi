@@ -148,6 +148,8 @@ const els = {
   voicePassphraseInput: document.getElementById('voice-passphrase-input'),
   btnVoiceUnlock: document.getElementById('btn-voice-unlock'),
   voiceRelayStatus: document.getElementById('voice-relay-status'),
+  btnVoiceRetry: document.getElementById('btn-voice-retry'),
+  btnVoiceEnableAudio: document.getElementById('btn-voice-enable-audio'),
   btnVoiceJoin: document.getElementById('btn-voice-join'),
   voiceActiveControls: document.getElementById('voice-active-controls'),
   btnVoiceMute: document.getElementById('btn-voice-mute'),
@@ -642,6 +644,7 @@ function renderVoiceDock() {
   els.btnVoicePtt.textContent = v.pttActive ? 'Talking...' : 'Hold to Talk';
 
   els.btnVoiceMute.classList.toggle('hidden', isPtt && !v.listenOnly);
+  els.btnVoiceEnableAudio?.classList.toggle('hidden', !v.needsAudioUnlock);
   els.btnVoiceMute.disabled = v.listenOnly;
   els.btnVoiceMute.classList.toggle('btn-voice-muted', v.muted);
   els.btnVoiceMute.classList.toggle('btn-voice-live', !v.muted);
@@ -672,6 +675,8 @@ function bindVoiceEvents() {
   els.btnVoiceJoin.addEventListener('click', () => voice.joinVoice());
   els.btnVoiceLeave.addEventListener('click', () => voice.leaveVoice());
   els.btnVoiceMute.addEventListener('click', () => voice.toggleMute());
+  els.btnVoiceEnableAudio?.addEventListener('click', () => voice.resumeAudioPlayback());
+  els.btnVoiceRetry?.addEventListener('click', () => voice.retryAudio());
   els.btnVoiceMode.addEventListener('click', () => {
     const next = voice.getState().mode === 'open' ? 'ptt' : 'open';
     voice.setMode(next);

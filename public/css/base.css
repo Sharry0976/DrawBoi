@@ -595,6 +595,11 @@ h1, h2, h3, h4 {
   font-size: 0.82rem;
 }
 
+.voice-popover-actions {
+  display: flex;
+  justify-content: center;
+}
+
 .voice-popover-note kbd {
   padding: 1px 6px;
   border: 1.5px solid var(--ink);
