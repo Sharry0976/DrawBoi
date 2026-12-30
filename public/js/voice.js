@@ -229,11 +229,35 @@ export class VoiceManager {
     this._emitState();
   }
 
+  setIceStatus(status) {
+    if (!status || typeof status !== 'object') return;
+    this.encryptedTurnAvailable = Boolean(status.encryptedTurnAvailable);
+    this.serverTurnConfigured = Boolean(status.turnConfigured);
+    if (this.serverTurnConfigured) {
+      this.turnConfigured = true;
+      this.iceProvider = typeof status.provider === 'string' ? status.provider : 'static-turn';
+    } else if (!this.unlockedTurnServer) {
+      this.turnConfigured = false;
+      this.iceProvider = 'stun-default';
+    }
+    this._emitState();
+  }
+
+  _requestIceConfigFromServer() {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), 5000);
+      this.socket.emit('voice:get_ice', (res) => {
+        clearTimeout(timer);
+        if (res && res.ok) resolve(res);
+        else resolve(null);
+      });
+    });
+  }
+
   async _loadIceConfig() {
     try {
-      const res = await fetch('/api/ice-servers', { cache: 'no-store' });
-      if (!res.ok) return;
-      const data = await res.json();
+      const data = await this._requestIceConfigFromServer();
+      if (!data) return;
       this.encryptedTurnAvailable = Boolean(data.encryptedTurnAvailable);
       this.serverTurnConfigured = Boolean(data.turnConfigured);
 

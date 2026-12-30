@@ -61,7 +61,7 @@ function createRoomCallbacks(io) {
   });
 }
 
-function registerSocketHandlers(io, roomManager) {
+function registerSocketHandlers(io, roomManager, getIceConfig) {
   io.on('connection', (socket) => {
     socket.data = { roomCode: null, playerId: null };
 
@@ -78,10 +78,10 @@ function registerSocketHandlers(io, roomManager) {
       VOICE_RATE_LIMIT.WINDOW_MS,
     );
 
-    const { leaveCurrentRoom } = registerLobbyHandlers(io, socket, roomManager);
+    const { leaveCurrentRoom } = registerLobbyHandlers(io, socket, roomManager, getIceConfig);
     registerDrawHandlers(io, socket, roomManager, allowDrawEvent);
     registerChatHandlers(io, socket, roomManager, allowChatEvent);
-    const { leaveVoice } = registerVoiceHandlers(io, socket, roomManager, allowVoiceEvent);
+    const { leaveVoice } = registerVoiceHandlers(io, socket, roomManager, allowVoiceEvent, getIceConfig);
 
     socket.on('disconnect', () => {
       const { roomCode, playerId } = socket.data;

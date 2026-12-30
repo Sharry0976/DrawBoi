@@ -38,9 +38,25 @@ test('WebRTC voice signaling relays within room, isolates rooms, and cleans up o
       onceEvent(b1, 'connect'),
     ]);
 
+    // Public HTTP /api/ice-servers must NOT expose credentials (returns 404)
+    const publicIceRes = await fetch(`${baseUrl}/api/ice-servers`);
+    assert.equal(publicIceRes.status, 404);
+
+    // Requesting ICE config outside a room must be denied
+    const outsideIce = await new Promise((resolve) => a1.emit('voice:get_ice', resolve));
+    assert.equal(outsideIce.ok, false);
+    assert.equal(outsideIce.iceServers, undefined);
+
     // Room A: a1 + a2
     a1.emit('room:create', { name: 'Alice', avatar: { color: '#EF4444', icon: 'fox' } });
     const joinedA1 = await onceEvent(a1, 'room:joined');
+    assert.equal(typeof joinedA1.voiceStatus?.turnConfigured, 'boolean');
+    assert.equal(joinedA1.voiceStatus?.iceServers, undefined);
+
+    // Requesting ICE config inside a room succeeds
+    const insideIce = await new Promise((resolve) => a1.emit('voice:get_ice', resolve));
+    assert.equal(insideIce.ok, true);
+    assert.ok(Array.isArray(insideIce.iceServers));
 
     a2.emit('room:join', { code: joinedA1.code, name: 'Bob', avatar: { color: '#3B82F6', icon: 'cat' } });
     const joinedA2 = await onceEvent(a2, 'room:joined');

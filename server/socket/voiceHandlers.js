@@ -1,6 +1,7 @@
 'use strict';
 
 const { VOICE_CONFIG } = require('../config/constants');
+const { DEFAULT_STUN_SERVERS } = require('../utils/iceServers');
 
 function isValidSdp(sdp, expectedType) {
   if (!sdp || typeof sdp !== 'object') return false;
@@ -19,7 +20,7 @@ function isValidCandidate(candidate) {
   return true;
 }
 
-function registerVoiceHandlers(io, socket, roomManager, allowVoiceEvent) {
+function registerVoiceHandlers(io, socket, roomManager, allowVoiceEvent, getIceConfig) {
   function getRoomAndPlayer() {
     const { roomCode, playerId } = socket.data;
     if (!roomCode || !playerId) return { room: null, player: null };
@@ -49,6 +50,46 @@ function registerVoiceHandlers(io, socket, roomManager, allowVoiceEvent) {
     socket.to(room.code).emit('voice:peer_left', { playerId: player.id });
     io.to(room.code).emit('room:state', room.toPublicState());
   }
+
+  // Deliver ICE/TURN credentials only to sockets inside an active room (never publicly over HTTP).
+  socket.on('voice:get_ice', async (ack) => {
+    const respond = typeof ack === 'function' ? ack : () => {};
+    if (!allowVoiceEvent()) {
+      respond({ ok: false, error: 'Rate limited.' });
+      return;
+    }
+    const { room, player } = getRoomAndPlayer();
+    if (!room || !player) {
+      respond({ ok: false, error: 'Join a room first.' });
+      return;
+    }
+
+    if (typeof getIceConfig !== 'function') {
+      respond({
+        ok: true,
+        iceServers: DEFAULT_STUN_SERVERS,
+        iceTransportPolicy: 'all',
+        turnConfigured: false,
+        encryptedTurnAvailable: false,
+        provider: 'stun-default',
+      });
+      return;
+    }
+
+    try {
+      const cfg = await getIceConfig();
+      respond({ ok: true, ...cfg });
+    } catch {
+      respond({
+        ok: true,
+        iceServers: DEFAULT_STUN_SERVERS,
+        iceTransportPolicy: 'all',
+        turnConfigured: false,
+        encryptedTurnAvailable: false,
+        provider: 'stun-default',
+      });
+    }
+  });
 
   socket.on('voice:join', (data = {}) => {
     const { room, player } = getRoomAndPlayer();

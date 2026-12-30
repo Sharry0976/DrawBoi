@@ -7,7 +7,7 @@ const {
 } = require('../utils/validators');
 const { PHASES } = require('../config/constants');
 
-function registerLobbyHandlers(io, socket, roomManager) {
+function registerLobbyHandlers(io, socket, roomManager, getIceConfig) {
   function emitError(code, message) {
     socket.emit('error:notice', { code, message });
   }
@@ -36,11 +36,26 @@ function registerLobbyHandlers(io, socket, roomManager) {
     }
   }
 
-  function attachToRoom(room, player) {
+  async function attachToRoom(room, player) {
     socket.data.roomCode = room.code;
     socket.data.playerId = player.id;
     socket.join(room.code);
     roomManager.cancelCleanup(room.code);
+
+    // Non-secret relay status only (no TURN URLs/credentials sent until Join Voice).
+    let voiceStatus = { turnConfigured: false, encryptedTurnAvailable: false, provider: 'stun-default' };
+    if (typeof getIceConfig === 'function') {
+      try {
+        const cfg = await getIceConfig();
+        voiceStatus = {
+          turnConfigured: Boolean(cfg.turnConfigured),
+          encryptedTurnAvailable: Boolean(cfg.encryptedTurnAvailable),
+          provider: String(cfg.provider || 'stun-default'),
+        };
+      } catch {
+        // Keep safe defaults
+      }
+    }
 
     const payload = {
       code: room.code,
@@ -48,6 +63,7 @@ function registerLobbyHandlers(io, socket, roomManager) {
       roomState: room.toPublicState(),
       canvasHistory: room.phase === PHASES.DRAWING ? room.canvasHistory : [],
       mask: room.phase === PHASES.DRAWING ? room.getHintMask() : '',
+      voiceStatus,
     };
     socket.emit('room:joined', payload);
   }

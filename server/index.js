@@ -31,19 +31,9 @@ function createAppServer() {
     });
   });
 
-  app.get('/api/ice-servers', async (_req, res) => {
-    res.set('Cache-Control', 'no-store');
-    try {
-      const iceConfig = await getIceConfig();
-      res.status(200).json(iceConfig);
-    } catch {
-      res.status(200).json({
-        iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }],
-        iceTransportPolicy: 'all',
-        turnConfigured: false,
-        provider: 'stun-default',
-      });
-    }
+  // Never expose /api/ice-servers publicly; TURN creds are gated behind an active room via Socket.IO.
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'Not found' });
   });
 
   // Fallback to SPA entry for client-side routes like /?room=CODE
@@ -52,7 +42,7 @@ function createAppServer() {
     res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
   });
 
-  registerSocketHandlers(io, roomManager);
+  registerSocketHandlers(io, roomManager, getIceConfig);
 
   return { app, server, io, roomManager };
 }

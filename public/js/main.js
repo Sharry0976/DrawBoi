@@ -875,10 +875,11 @@ function bindSocketEvents() {
     }
   });
 
-  socket.on('room:joined', ({ code, playerId, roomState, canvasHistory, mask }) => {
+  socket.on('room:joined', ({ code, playerId, roomState, canvasHistory, mask, voiceStatus }) => {
     state.roomCode = code;
     state.playerId = playerId;
     voice.setMyPlayerId(playerId);
+    voice.setIceStatus(voiceStatus);
     state.currentMask = mask || '';
     state.assignedWord = null;
     state.remoteLastPoints.clear();

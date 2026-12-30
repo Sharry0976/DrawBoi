@@ -35,6 +35,6 @@ WebRTC voice chat works out of the box on most Wi-Fi networks using Google STUN.
 2. **Metered.ca TURN API:** `METERED_DOMAIN` + `METERED_API_KEY`
 3. **Static TURN (coturn, Xirsys, Metered static, etc.):** `TURN_URLS` (comma-separated) + `TURN_USERNAME` + `TURN_CREDENTIAL`
 
-The server exposes `GET /api/ice-servers` with short-lived caching (never exposing API keys to clients). Set `FORCE_TURN_RELAY=true` temporarily if you want to verify TURN relay traffic end-to-end.
+TURN credentials are never exposed on a public HTTP endpoint (`/api/ice-servers` returns `404`). The server delivers ICE config only over Socket.IO (`voice:get_ice`) to sockets currently inside an active game room. Set `FORCE_TURN_RELAY=true` temporarily if you want to verify TURN relay traffic end-to-end.
 
 For full details, see [docs/documentation.md](./docs/documentation.md) and [docs/architecture.md](./docs/architecture.md).
