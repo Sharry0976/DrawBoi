@@ -163,7 +163,7 @@ function registerVoiceHandlers(io, socket, roomManager, allowVoiceEvent, getIceC
     if (!allowVoiceEvent()) return;
     const pair = getValidatedPeerPair(data.targetPlayerId);
     if (!pair) return;
-    if (!isValidCandidate(data.candidate)) return;
+    if (!isValidCandidate(data.candidate) || !data.candidate.candidate) return;
 
     io.to(pair.target.socketId).emit('voice:ice', {
       fromPlayerId: pair.sender.id,

@@ -27,6 +27,25 @@ class SoundManager {
     return this.ctx;
   }
 
+  /**
+   * Unlocks Web Audio inside a user gesture so later game SFX play reliably
+   * across Chrome, Safari, and mobile browsers.
+   */
+  unlock() {
+    if (this.muted) return;
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    try {
+      const buf = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {
+      // Ignore unlock failures
+    }
+  }
+
   isMuted() {
     return this.muted;
   }

@@ -572,10 +572,19 @@ function renderVoicePeersList() {
     row.dataset.playerId = player.id;
     if (state.speakingIds.has(player.id)) row.classList.add('is-speaking');
 
-    const name = document.createElement('span');
+  const name = document.createElement('span');
     name.className = 'voice-peer-name';
     name.textContent = isMe ? `${player.name} (you)` : player.name;
     row.appendChild(name);
+
+    if (!isMe && peerState) {
+      const conn = document.createElement('span');
+      conn.className = `voice-conn-tag ${peerState.connState === 'connected' || peerState.connState === 'completed' ? 'ok' : (peerState.connState === 'failed' ? 'err' : '')}`.trim();
+      conn.textContent = peerState.connState === 'connected' || peerState.connState === 'completed'
+        ? (peerState.route === 'relay' ? 'relay' : 'direct')
+        : peerState.connState;
+      row.appendChild(conn);
+    }
 
     const status = document.createElement('span');
     status.textContent = player.voiceMuted ? '🔇' : '🎙';
@@ -768,13 +777,25 @@ function bindUiEvents() {
     return name;
   }
 
+  let joiningInFlight = false;
+  function setJoinButtonsDisabled(disabled) {
+    joiningInFlight = disabled;
+    els.btnCreateRoom.disabled = disabled;
+    els.btnJoinRoom.disabled = disabled;
+  }
+
   els.btnCreateRoom.addEventListener('click', () => {
+    if (joiningInFlight) return;
+    sound.unlock();
     const name = readNameOrWarn();
     if (!name) return;
+    setJoinButtonsDisabled(true);
     socket.emit('room:create', { name, avatar: state.profile.avatar });
   });
 
   els.btnJoinRoom.addEventListener('click', () => {
+    if (joiningInFlight) return;
+    sound.unlock();
     const name = readNameOrWarn();
     if (!name) return;
     const code = els.inputRoomCode.value.trim().toUpperCase();
@@ -783,8 +804,21 @@ function bindUiEvents() {
       els.inputRoomCode.focus();
       return;
     }
+    setJoinButtonsDisabled(true);
     socket.emit('room:join', { code, name, avatar: state.profile.avatar });
   });
+
+  // Expose reset helper for socket events
+  state.resetJoinButtons = () => setJoinButtonsDisabled(false);
+
+  // Unlock game SFX on first user interaction anywhere in the app
+  const unlockSfxOnce = () => {
+    sound.unlock();
+    window.removeEventListener('pointerdown', unlockSfxOnce);
+    window.removeEventListener('keydown', unlockSfxOnce);
+  };
+  window.addEventListener('pointerdown', unlockSfxOnce, { passive: true });
+  window.addEventListener('keydown', unlockSfxOnce, { passive: true });
 
   els.inputName.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -866,16 +900,33 @@ function bindUiEvents() {
 function bindSocketEvents() {
   socket.on('connect', () => {
     els.connectionBanner.classList.add('hidden');
+    // If the socket reconnected after a brief drop/restart while viewing a room,
+    // rejoin automatically so the client never sits in a stale ghost room.
+    if (state.roomCode && state.profile.name && socket.recovered !== true) {
+      const code = state.roomCode;
+      state.resetJoinButtons?.();
+      socket.emit('room:join', {
+        code,
+        name: state.profile.name,
+        avatar: state.profile.avatar,
+      });
+    }
   });
 
   socket.on('disconnect', () => {
+    state.resetJoinButtons?.();
     voice.leaveVoice({ notifyServer: false });
     if (state.roomCode) {
       els.connectionBanner.classList.remove('hidden');
     }
   });
 
+  socket.on('voice:status', (status) => {
+    voice.setIceStatus(status);
+  });
+
   socket.on('room:joined', ({ code, playerId, roomState, canvasHistory, mask, voiceStatus }) => {
+    state.resetJoinButtons?.();
     state.roomCode = code;
     state.playerId = playerId;
     voice.setMyPlayerId(playerId);
@@ -916,7 +967,7 @@ function bindSocketEvents() {
   });
 
   socket.on('room:state', (roomState) => {
-    if (!state.playerId) return;
+    if (!state.playerId || !roomState || roomState.code !== state.roomCode) return;
     renderRoomState(roomState);
     renderVoiceDock();
   });
@@ -981,7 +1032,20 @@ function bindSocketEvents() {
     sound.playGameEnd();
   });
 
-  socket.on('error:notice', ({ message }) => {
+  socket.on('error:notice', ({ code, message }) => {
+    state.resetJoinButtons?.();
+    if (code === 'NOT_FOUND' && state.roomCode) {
+      // Room vanished (e.g., server restart/redeploy) — exit stale room cleanly.
+      state.roomCode = null;
+      state.playerId = null;
+      state.room = null;
+      state.lastPhase = null;
+      stopTimerLoop();
+      drawCanvas.setCanDraw(false);
+      drawCanvas.clearLocal();
+      window.history.replaceState({}, '', window.location.pathname);
+      showView('landing');
+    }
     if (!state.roomCode) {
       setLandingError(message);
     }

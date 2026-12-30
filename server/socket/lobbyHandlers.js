@@ -36,26 +36,21 @@ function registerLobbyHandlers(io, socket, roomManager, getIceConfig) {
     }
   }
 
-  async function attachToRoom(room, player) {
+  function attachToRoom(room, player) {
     socket.data.roomCode = room.code;
     socket.data.playerId = player.id;
     socket.join(room.code);
     roomManager.cancelCleanup(room.code);
 
-    // Non-secret relay status only (no TURN URLs/credentials sent until Join Voice).
-    let voiceStatus = { turnConfigured: false, encryptedTurnAvailable: false, provider: 'stun-default' };
-    if (typeof getIceConfig === 'function') {
-      try {
-        const cfg = await getIceConfig();
-        voiceStatus = {
-          turnConfigured: Boolean(cfg.turnConfigured),
-          encryptedTurnAvailable: Boolean(cfg.encryptedTurnAvailable),
-          provider: String(cfg.provider || 'stun-default'),
-        };
-      } catch {
-        // Keep safe defaults
-      }
-    }
+    // Send cached non-secret relay status synchronously so room:joined is never delayed.
+    const cached = getIceConfig && typeof getIceConfig.getCachedStatus === 'function'
+      ? getIceConfig.getCachedStatus()
+      : null;
+    const voiceStatus = cached || {
+      turnConfigured: false,
+      encryptedTurnAvailable: false,
+      provider: 'stun-default',
+    };
 
     const payload = {
       code: room.code,
@@ -66,6 +61,19 @@ function registerLobbyHandlers(io, socket, roomManager, getIceConfig) {
       voiceStatus,
     };
     socket.emit('room:joined', payload);
+
+    // Warm the ICE config cache in the background without blocking room:joined.
+    if (typeof getIceConfig === 'function' && !cached) {
+      getIceConfig().then((cfg) => {
+        if (socket.data.roomCode === room.code && socket.data.playerId === player.id) {
+          socket.emit('voice:status', {
+            turnConfigured: Boolean(cfg.turnConfigured),
+            encryptedTurnAvailable: Boolean(cfg.encryptedTurnAvailable),
+            provider: String(cfg.provider || 'stun-default'),
+          });
+        }
+      }).catch(() => {});
+    }
   }
 
   socket.on('room:create', (data = {}) => {
@@ -83,6 +91,7 @@ function registerLobbyHandlers(io, socket, roomManager, getIceConfig) {
     });
 
     if (!result.ok) return emitError(result.code, result.message);
+    console.log(`[room] created ${room.code} by ${result.player.name} (totalRooms=${roomManager.count})`);
     attachToRoom(room, result.player);
   });
 
@@ -97,6 +106,7 @@ function registerLobbyHandlers(io, socket, roomManager, getIceConfig) {
     if (!room) return emitError('NOT_FOUND', `Room "${codeCheck.value}" was not found.`);
 
     leaveCurrentRoom();
+    roomManager.cancelCleanup(room.code);
 
     const avatar = validateAvatar(data.avatar);
     const result = room.addPlayer({
@@ -106,6 +116,7 @@ function registerLobbyHandlers(io, socket, roomManager, getIceConfig) {
     });
 
     if (!result.ok) return emitError(result.code, result.message);
+    console.log(`[room] ${result.player.name} joined ${room.code} (players=${room.playerCount})`);
     attachToRoom(room, result.player);
 
     io.to(room.code).emit('chat:message', {

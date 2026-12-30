@@ -187,7 +187,7 @@ function createIceServerProvider({
   let cache = null;
   let cacheExpiresAt = 0;
 
-  return async function getIceConfig() {
+  async function getIceConfig() {
     const now = Date.now();
     if (cache && now < cacheExpiresAt) {
       return cache;
@@ -252,7 +252,18 @@ function createIceServerProvider({
     cacheExpiresAt = now + ttl;
 
     return config;
+  }
+
+  getIceConfig.getCachedStatus = () => {
+    if (!cache || Date.now() >= cacheExpiresAt) return null;
+    return {
+      turnConfigured: Boolean(cache.turnConfigured),
+      encryptedTurnAvailable: Boolean(cache.encryptedTurnAvailable),
+      provider: String(cache.provider || 'stun-default'),
+    };
   };
+
+  return getIceConfig;
 }
 
 module.exports = {

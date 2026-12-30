@@ -45,8 +45,13 @@ export class VoiceManager {
 
     this.audioContainer = document.createElement('div');
     this.audioContainer.id = 'voice-audio-pool';
-    this.audioContainer.style.display = 'none';
+    // Avoid `display: none` — some browsers suspend <audio> playback inside hidden containers.
+    this.audioContainer.style.cssText = 'position:fixed;width:0;height:0;overflow:hidden;opacity:0;pointer-events:none;';
     document.body.appendChild(this.audioContainer);
+
+    this._playbackRetryBound = () => this.resumeAudioPlayback();
+    window.addEventListener('pointerdown', this._playbackRetryBound, { passive: true });
+    window.addEventListener('keydown', this._playbackRetryBound, { passive: true });
 
     this._bindSocketEvents();
   }
@@ -93,6 +98,8 @@ export class VoiceManager {
         localMuted: peer.localMuted,
         volume: peer.volume,
         speaking: this.speakingIds.has(id),
+        connState: peer.connState || 'new',
+        route: peer.route || '',
       })),
     };
   }
@@ -303,9 +310,44 @@ export class VoiceManager {
     }
   }
 
+  resumeAudioPlayback() {
+    if (this.audioCtx && this.audioCtx.state === 'suspended') {
+      this.audioCtx.resume().catch(() => {});
+    }
+    for (const peer of this.peers.values()) {
+      if (peer.audioEl && peer.audioEl.srcObject && peer.audioEl.paused) {
+        peer.audioEl.play().catch(() => {});
+      }
+    }
+  }
+
+  _updatePeerRoute(playerId, peer) {
+    if (!peer?.pc?.getStats) return;
+    peer.pc.getStats().then((stats) => {
+      let selectedPair = null;
+      stats.forEach((report) => {
+        if (report.type === 'transport' && report.selectedCandidatePairId) {
+          selectedPair = stats.get(report.selectedCandidatePairId);
+        } else if (!selectedPair && report.type === 'candidate-pair' && report.state === 'succeeded' && report.nominated) {
+          selectedPair = report;
+        }
+      });
+      if (!selectedPair) return;
+      const local = stats.get(selectedPair.localCandidateId);
+      const remote = stats.get(selectedPair.remoteCandidateId);
+      const isRelay = local?.candidateType === 'relay' || remote?.candidateType === 'relay';
+      const nextRoute = isRelay ? 'relay' : 'direct';
+      if (peer.route !== nextRoute && this.peers.get(playerId) === peer) {
+        peer.route = nextRoute;
+        this._emitState();
+      }
+    }).catch(() => {});
+  }
+
   async joinVoice() {
     if (this.joined) return;
     this._ensureAudioContext();
+    this.resumeAudioPlayback();
 
     this.listenOnly = false;
     this.localStream = null;
@@ -483,17 +525,21 @@ export class VoiceManager {
     const audioEl = document.createElement('audio');
     audioEl.autoplay = true;
     audioEl.playsInline = true;
+    audioEl.muted = false;
     this.audioContainer.appendChild(audioEl);
 
     const peer = {
       pc,
       audioEl,
       remoteStream: null,
+      analyserStream: null,
       pendingIce: [],
       localMuted: false,
       volume: 1,
       source: null,
       analyser: null,
+      connState: 'connecting',
+      route: '',
     };
     this._applyPeerVolume(peer);
     this.peers.set(targetPlayerId, peer);
@@ -523,24 +569,46 @@ export class VoiceManager {
       const stream = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
       peer.remoteStream = stream;
       audioEl.srcObject = stream;
+      audioEl.muted = false;
       this._applyPeerVolume(peer);
       audioEl.play().catch(() => {
         this.onNotice('Click anywhere to enable voice audio playback.', 'info');
       });
 
+      // Use a cloned stream for the analyser so Web Audio doesn't interfere with <audio> output in Chromium.
       if (peer.source) {
         try { peer.source.disconnect(); } catch { /* ignore */ }
       }
-      const { source, analyser } = this._createAnalyser(stream);
-      peer.source = source;
-      peer.analyser = analyser;
-    };
-
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed') {
-        this.onNotice('Voice connection to a peer failed (may need TURN on strict Wi-Fi/firewall).', 'error');
+      if (peer.analyserStream) {
+        for (const t of peer.analyserStream.getTracks()) t.stop();
+        peer.analyserStream = null;
+      }
+      try {
+        peer.analyserStream = stream.clone();
+        const { source, analyser } = this._createAnalyser(peer.analyserStream);
+        peer.source = source;
+        peer.analyser = analyser;
+      } catch {
+        peer.source = null;
+        peer.analyser = null;
       }
     };
+
+    const syncConnState = () => {
+      const state = pc.connectionState || pc.iceConnectionState || 'new';
+      if (peer.connState !== state) {
+        peer.connState = state;
+        if (state === 'connected' || state === 'completed') {
+          this._updatePeerRoute(targetPlayerId, peer);
+          this.resumeAudioPlayback();
+        } else if (state === 'failed') {
+          this.onNotice('Voice connection to a peer failed — check TURN/firewall.', 'error');
+        }
+        this._emitState();
+      }
+    };
+    pc.onconnectionstatechange = syncConnState;
+    pc.oniceconnectionstatechange = syncConnState;
 
     this._emitState();
     return peer;
@@ -553,6 +621,10 @@ export class VoiceManager {
 
     if (peer.source) {
       try { peer.source.disconnect(); } catch { /* ignore */ }
+    }
+    if (peer.analyserStream) {
+      for (const t of peer.analyserStream.getTracks()) t.stop();
+      peer.analyserStream = null;
     }
     try { peer.pc.close(); } catch { /* ignore */ }
     if (peer.audioEl) {
@@ -581,6 +653,7 @@ export class VoiceManager {
       if (!this.joined || !Array.isArray(peers)) return;
       for (const info of peers) {
         const peer = this._createPeer(info.playerId);
+        if (peer.pc.signalingState !== 'stable') continue;
         try {
           const offer = await peer.pc.createOffer({ offerToReceiveAudio: true });
           await peer.pc.setLocalDescription(offer);
@@ -637,7 +710,7 @@ export class VoiceManager {
 
     this.socket.on('voice:ice', async ({ fromPlayerId, candidate }) => {
       const peer = this.peers.get(fromPlayerId);
-      if (!peer || !candidate) return;
+      if (!peer || !candidate || !candidate.candidate) return;
       if (!peer.pc.remoteDescription) {
         peer.pendingIce.push(candidate);
         return;

@@ -553,6 +553,27 @@ h1, h2, h3, h4 {
   accent-color: var(--primary);
 }
 
+.voice-conn-tag {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1.5px solid var(--ink);
+  background: var(--warning-bg);
+  color: #92400e;
+  text-transform: uppercase;
+}
+
+.voice-conn-tag.ok {
+  background: var(--success-bg);
+  color: #166534;
+}
+
+.voice-conn-tag.err {
+  background: var(--danger-bg);
+  color: #991b1b;
+}
+
 .voice-popover-note {
   margin: 0;
   font-size: 0.78rem;
