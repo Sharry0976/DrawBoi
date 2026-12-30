@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Step 00 Test Report — Project Setup</title>
+  <link rel="stylesheet" href="./report-styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="page-header">
+      <div>
+        <h1>Step 00: Scaffolding, Docs &amp; Training Setup</h1>
+        <p class="subtitle">
+          Live browser verification &amp; generated report (<span id="overall-badge" class="badge badge-info">RUNNING</span>)
+        </p>
+      </div>
+      <div class="nav-links">
+        <a class="btn" href="./index.html">&larr; All Reports</a>
+        <button id="rerun-btn" class="btn btn-primary">Re-run Tests</button>
+      </div>
+    </header>
+
+    <section id="summary-stats" class="summary-grid"></section>
+
+    <section class="card">
+      <h2>1. What Was Tested</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Test Case</th>
+            <th>Category</th>
+            <th>Status</th>
+            <th>Details</th>
+            <th>Duration</th>
+          </tr>
+        </thead>
+        <tbody id="tests-tbody"></tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>2. What We Found</h2>
+      <ul id="findings-list" class="report-list"></ul>
+    </section>
+
+    <section class="card">
+      <h2>3. What Needs To Be Updated</h2>
+      <ul id="updates-list" class="report-list"></ul>
+    </section>
+
+    <section class="card">
+      <div class="toolbar">
+        <h2 style="margin-right: auto;">Generated Markdown Report</h2>
+        <button id="copy-md-btn" class="btn">Copy Markdown Report</button>
+        <button id="download-md-btn" class="btn btn-primary">Download .md</button>
+      </div>
+      <pre id="md-preview" class="md-preview"></pre>
+    </section>
+  </div>
+
+  <script type="module">
+    import { runTestReport } from "./report-runner.js";
+
+    async function checkFile(url, { optionalOutsideRoot = false } = {}) {
+      const res = await fetch(url, { cache: "no-store" });
+      if (res.ok) {
+        const text = await res.text();
+        if (!text.trim()) {
+          return { status: "fail", details: `${url} exists but is empty.` };
+        }
+        return {
+          status: "pass",
+          details: `Loaded ${url} (${text.length} chars).`
+        };
+      }
+      if (optionalOutsideRoot && res.status === 404) {
+        return {
+          status: "info",
+          details: `${url} not reachable from current HTTP root (expected if python server was started inside docs/report/).`
+        };
+      }
+      return { status: "fail", details: `Failed to fetch ${url} (HTTP ${res.status}).` };
+    }
+
+    const config = {
+      stepId: "step-00-setup",
+      title: "Project Scaffolding, Docs & Training Setup",
+      tests: [
+        {
+          name: "Report manifest (reports.json) loads cleanly",
+          category: "Report System",
+          run: () => checkFile("./reports.json")
+        },
+        {
+          name: "Step 00 Markdown report exists",
+          category: "Report System",
+          run: () => checkFile("./step-00-setup.md")
+        },
+        {
+          name: "Game documentation (docs/documentation.md) exists",
+          category: "Documentation",
+          run: () => checkFile("../documentation.md", { optionalOutsideRoot: true })
+        },
+        {
+          name: "System architecture (docs/architecture.md) exists",
+          category: "Documentation",
+          run: () => checkFile("../architecture.md", { optionalOutsideRoot: true })
+        },
+        {
+          name: "Training guide (training/README.md) exists",
+          category: "Training",
+          run: () => checkFile("../../training/README.md", { optionalOutsideRoot: true })
+        },
+        {
+          name: "Training lesson plan (training/lesson-plan.md) exists",
+          category: "Training",
+          run: () => checkFile("../../training/lesson-plan.md", { optionalOutsideRoot: true })
+        },
+        {
+          name: "HTML5 Canvas 2D API available in browser",
+          category: "Browser Capabilities",
+          run: () => {
+            const canvas = document.createElement("canvas");
+            const ctx = canvas.getContext("2d");
+            return ctx
+              ? { status: "pass", details: "Canvas 2D context initialized successfully." }
+              : { status: "fail", details: "Canvas 2D context unavailable." };
+          }
+        },
+        {
+          name: "Pointer Events & WebSockets supported by browser",
+          category: "Browser Capabilities",
+          run: () => {
+            const hasPointer = "PointerEvent" in window;
+            const hasWs = "WebSocket" in window;
+            if (hasPointer && hasWs) {
+              return { status: "pass", details: "PointerEvent and WebSocket APIs present." };
+            }
+            return {
+              status: "fail",
+              details: `Missing API(s): PointerEvent=${hasPointer}, WebSocket=${hasWs}`
+            };
+          }
+        }
+      ],
+      findings: [
+        "All core folder paths (public/, server/, tests/, docs/report/, training/lessons/) are scaffolded and verified.",
+        "Report viewer and test runner work directly via `python -m http.server` without Node build tools."
+      ],
+      updatesNeeded: [
+        "On Saturday (Step 01): initialize package.json, express, socket.io, and render.yaml.",
+        "Create Step 01 annotated lesson in training/lessons/01-server-setup/ and add step-01-server.html + .md to docs/report/."
+      ]
+    };
+
+    document.getElementById("rerun-btn").onclick = () => runTestReport(config);
+    runTestReport(config);
+  </script>
+</body>
+</html>

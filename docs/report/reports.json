@@ -1,0 +1,32 @@
+{
+  "project": "DrawBoi",
+  "reports": [
+    {
+      "stepId": "step-00-setup",
+      "title": "Project Scaffolding, Docs & Training Setup",
+      "date": "2026-12-09",
+      "status": "pass",
+      "htmlFile": "./step-00-setup.html",
+      "markdownFile": "./step-00-setup.md",
+      "summary": "Verified folder structure, documentation.md, architecture.md, training lesson plan, and localhost report runner."
+    },
+    {
+      "stepId": "step-01-mvp",
+      "title": "Full Playable MVP Build",
+      "date": "2026-12-29",
+      "status": "pass",
+      "htmlFile": "./step-01-mvp.html",
+      "markdownFile": "./step-01-mvp.md",
+      "summary": "Built Express + Socket.IO server, Room FSM, responsive canvas/UI, audio, and Render config. 20/20 unit & integration tests passed; live assets return 200 OK."
+    },
+    {
+      "stepId": "step-02-voice",
+      "title": "Live WebRTC Voice Chat",
+      "date": "2026-12-29",
+      "status": "pass",
+      "htmlFile": "./step-02-voice.html",
+      "markdownFile": "./step-02-voice.md",
+      "summary": "Added opt-in WebRTC mesh voice chat with Socket.IO signaling, Open Mic & Push-to-Talk (V), deafen, per-peer volume/mute, and speaking rings. 21/21 tests passed."
+    }
+  ]
+}

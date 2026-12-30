@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Step 01 Test Report — Full Playable MVP</title>
+  <link rel="stylesheet" href="./report-styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="page-header">
+      <div>
+        <h1>Step 01: Full Playable MVP Build</h1>
+        <p class="subtitle">
+          Live asset verification &amp; generated report (<span id="overall-badge" class="badge badge-info">RUNNING</span>)
+        </p>
+      </div>
+      <div class="nav-links">
+        <a class="btn" href="./index.html">&larr; All Reports</a>
+        <button id="rerun-btn" class="btn btn-primary">Re-run Tests</button>
+      </div>
+    </header>
+
+    <section id="summary-stats" class="summary-grid"></section>
+
+    <section class="card">
+      <h2>1. What Was Tested</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Test Case</th>
+            <th>Category</th>
+            <th>Status</th>
+            <th>Details</th>
+            <th>Duration</th>
+          </tr>
+        </thead>
+        <tbody id="tests-tbody"></tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>2. What We Found</h2>
+      <ul id="findings-list" class="report-list"></ul>
+    </section>
+
+    <section class="card">
+      <h2>3. What Needs To Be Updated</h2>
+      <ul id="updates-list" class="report-list"></ul>
+    </section>
+
+    <section class="card">
+      <div class="toolbar">
+        <h2 style="margin-right: auto;">Generated Markdown Report</h2>
+        <button id="copy-md-btn" class="btn">Copy Markdown Report</button>
+        <button id="download-md-btn" class="btn btn-primary">Download .md</button>
+      </div>
+      <pre id="md-preview" class="md-preview"></pre>
+    </section>
+  </div>
+
+  <script type="module">
+    import { runTestReport } from "./report-runner.js";
+
+    async function checkAsset(url) {
+      try {
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) return { status: "fail", details: `HTTP ${res.status} for ${url}` };
+        const text = await res.text();
+        return { status: "pass", details: `Loaded ${url} (${text.length} chars).` };
+      } catch (err) {
+        return { status: "fail", details: `Error loading ${url}: ${err.message}` };
+      }
+    }
+
+    const config = {
+      stepId: "step-01-mvp",
+      title: "Full Playable MVP Build",
+      tests: [
+        { name: "package.json exists", category: "Project Config", run: () => checkAsset("../../package.json") },
+        { name: "render.yaml exists", category: "Deploy Config", run: () => checkAsset("../../render.yaml") },
+        { name: "Frontend entry (public/index.html) loads", category: "Frontend", run: () => checkAsset("../../public/index.html") },
+        { name: "Canvas module (public/js/canvas.js) loads", category: "Frontend", run: () => checkAsset("../../public/js/canvas.js") },
+        { name: "Main client module (public/js/main.js) loads", category: "Frontend", run: () => checkAsset("../../public/js/main.js") },
+        { name: "Server entrypoint (server/index.js) loads", category: "Server", run: () => checkAsset("../../server/index.js") },
+        { name: "Room FSM (server/game/Room.js) loads", category: "Server", run: () => checkAsset("../../server/game/Room.js") },
+        { name: "Integration test file loads", category: "Tests", run: () => checkAsset("../../tests/integration/gameFlow.test.js") }
+      ],
+      findings: [
+        "Node.js v26.15.1 and npm 11.21.3 verified; 99 packages installed with 0 vulnerabilities.",
+        "All 20/20 unit and Socket.IO integration tests passed (npm.cmd test, ~2.5s).",
+        "HTTP 200 confirmed on /health, /, /?room=DB7K2P, CSS, all 6 frontend ES modules, and /socket.io/socket.io.js.",
+        "All 6 frontend ES modules passed syntax validation via node --input-type=module --check.",
+        "Manual visual two-tab browser test still pending because chrome_devtools MCP was unavailable in this session."
+      ],
+      updatesNeeded: [
+        "Run manual two-tab UI smoke test at http://localhost:3000 (avatar picker, lobby, canvas drawing, fill, undo, guessing, podium).",
+        "Optionally populate training/lessons/01..08 with annotated companion notes.",
+        "Deploy to Render using render.yaml and verify live WebSockets and /health."
+      ]
+    };
+
+    document.getElementById("rerun-btn").onclick = () => runTestReport(config);
+    runTestReport(config);
+  </script>
+</body>
+</html>

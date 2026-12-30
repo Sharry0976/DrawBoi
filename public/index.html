@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>DrawBoi — Draw &amp; Guess Together</title>
+  <meta name="description" content="Real-time multiplayer drawing and guessing party game for 2 to 12 players." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/base.css" />
+  <link rel="stylesheet" href="/css/lobby.css" />
+  <link rel="stylesheet" href="/css/game.css" />
+</head>
+<body>
+  <div id="toast-container" aria-live="polite"></div>
+
+  <!-- Connection status banner -->
+  <div id="connection-banner" class="connection-banner hidden" role="alert">
+    Reconnecting to server...
+  </div>
+
+  <!-- =========================================================
+       VIEW 1: LANDING / CREATE OR JOIN
+       ========================================================= -->
+  <main id="view-landing" class="view landing-view">
+    <div class="landing-shell">
+      <header class="brand-header">
+        <div class="brand-badge">
+          <svg class="brand-mascot" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <rect x="6" y="6" width="52" height="52" rx="16" fill="#FDE047" stroke="#1E2430" stroke-width="3.5"/>
+            <path d="M20 44L40 20L46 26L26 49L18 51L20 44Z" fill="#EF4444" stroke="#1E2430" stroke-width="3" stroke-linejoin="round"/>
+            <path d="M36 24L42 30" stroke="#1E2430" stroke-width="3"/>
+            <path d="M20 44L26 49" stroke="#1E2430" stroke-width="3"/>
+            <path d="M18 51L21.5 47.5" stroke="#1E2430" stroke-width="3" stroke-linecap="round"/>
+            <circle cx="24" cy="24" r="3" fill="#1E2430"/>
+            <circle cx="32" cy="18" r="2.2" fill="#2563EB"/>
+            <circle cx="48" cy="44" r="3.5" fill="#22C55E" stroke="#1E2430" stroke-width="2.5"/>
+          </svg>
+        </div>
+        <h1 class="brand-title">Draw<span>Boi</span></h1>
+        <p class="brand-subtitle">Sketch fast. Guess first. Party with 2–12 friends.</p>
+      </header>
+
+      <section class="card landing-card">
+        <div class="avatar-studio">
+          <div id="avatar-preview" class="avatar-badge avatar-lg" aria-label="Selected avatar preview"></div>
+          <div class="avatar-pickers">
+            <div class="picker-group">
+              <span class="picker-label">Color</span>
+              <div id="avatar-color-grid" class="swatch-grid"></div>
+            </div>
+            <div class="picker-group">
+              <span class="picker-label">Icon</span>
+              <div id="avatar-icon-grid" class="icon-grid"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="input-name" class="field-label">Your Nickname</label>
+          <input
+            id="input-name"
+            class="text-input"
+            type="text"
+            maxlength="16"
+            autocomplete="nickname"
+            placeholder="Enter a nickname (2–16 chars)"
+          />
+        </div>
+
+        <div class="landing-actions">
+          <button id="btn-create-room" class="btn btn-primary btn-lg" type="button">
+            Create Room
+          </button>
+
+          <div class="divider-row"><span>or join with code</span></div>
+
+          <div class="join-row">
+            <input
+              id="input-room-code"
+              class="text-input code-input"
+              type="text"
+              maxlength="6"
+              autocomplete="off"
+              autocapitalize="characters"
+              placeholder="DB7K2P"
+              aria-label="Room code"
+            />
+            <button id="btn-join-room" class="btn btn-secondary btn-lg" type="button">
+              Join Room
+            </button>
+          </div>
+        </div>
+
+        <p id="landing-error" class="inline-error hidden" role="alert"></p>
+      </section>
+
+      <footer class="landing-footer">
+        <button id="btn-landing-mute" class="icon-pill-btn" type="button" aria-label="Toggle sound">
+          <span class="mute-icon"></span>
+          <span class="mute-label">Sound On</span>
+        </button>
+      </footer>
+    </div>
+  </main>
+
+  <!-- =========================================================
+       VIEW 2: LOBBY / WAITING ROOM
+       ========================================================= -->
+  <section id="view-lobby" class="view lobby-view hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="mini-brand">Draw<span>Boi</span></div>
+        <div class="room-code-chip">
+          <span class="chip-label">ROOM</span>
+          <strong id="lobby-room-code">------</strong>
+          <button id="btn-copy-link" class="btn btn-sm btn-accent" type="button">Copy Invite</button>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <button id="btn-lobby-mute" class="btn btn-sm btn-ghost" type="button" aria-label="Toggle sound">
+          <span class="mute-label">Sound On</span>
+        </button>
+        <button id="btn-lobby-leave" class="btn btn-sm btn-danger-ghost" type="button">Leave</button>
+      </div>
+    </header>
+
+    <div class="lobby-grid">
+      <!-- Players card -->
+      <div class="card lobby-players-card">
+        <div class="card-header">
+          <h2>Players <span id="lobby-player-count" class="count-pill">0 / 12</span></h2>
+          <span class="hint-text">Need 2+ players to start</span>
+        </div>
+        <div id="lobby-players-list" class="lobby-players-grid"></div>
+      </div>
+
+      <!-- Settings card -->
+      <div class="card lobby-settings-card">
+        <div class="card-header">
+          <h2>Game Settings</h2>
+          <span id="settings-role-badge" class="role-badge">Guest View</span>
+        </div>
+
+        <form id="settings-form" class="settings-form">
+          <div class="settings-row">
+            <label for="setting-rounds">Rounds</label>
+            <select id="setting-rounds" class="select-input">
+              <option value="2">2 rounds</option>
+              <option value="3" selected>3 rounds</option>
+              <option value="4">4 rounds</option>
+              <option value="5">5 rounds</option>
+              <option value="6">6 rounds</option>
+            </select>
+          </div>
+
+          <div class="settings-row">
+            <label for="setting-draw-time">Draw Time</label>
+            <select id="setting-draw-time" class="select-input">
+              <option value="45">45s</option>
+              <option value="60">60s</option>
+              <option value="80" selected>80s</option>
+              <option value="100">100s</option>
+              <option value="120">120s</option>
+            </select>
+          </div>
+
+          <div class="settings-row">
+            <label for="setting-max-hints">Max Hints</label>
+            <select id="setting-max-hints" class="select-input">
+              <option value="0">0 hints</option>
+              <option value="1">1 hint</option>
+              <option value="2" selected>2 hints</option>
+              <option value="3">3 hints</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label for="setting-custom-words" class="field-label">
+              Custom Words <span id="custom-words-count" class="muted-note">(optional)</span>
+            </label>
+            <textarea
+              id="setting-custom-words"
+              class="textarea-input"
+              rows="3"
+              placeholder="Comma-separated words, e.g. pineapple, laser cat, skateboard"
+            ></textarea>
+          </div>
+
+          <label class="checkbox-row" for="setting-custom-only">
+            <input id="setting-custom-only" type="checkbox" />
+            <span>Use custom words only</span>
+          </label>
+
+          <button id="btn-start-game" class="btn btn-primary btn-lg btn-block" type="button">
+            Start Game
+          </button>
+          <p id="lobby-start-hint" class="muted-note center-text"></p>
+        </form>
+      </div>
+
+      <!-- Lobby chat card -->
+      <div class="card lobby-chat-card">
+        <div class="card-header">
+          <h2>Lobby Chat</h2>
+        </div>
+        <div id="lobby-chat-messages" class="chat-feed"></div>
+        <form id="lobby-chat-form" class="chat-input-form">
+          <input
+            id="lobby-chat-input"
+            class="text-input"
+            type="text"
+            maxlength="120"
+            autocomplete="off"
+            placeholder="Say hi while waiting..."
+          />
+          <button class="btn btn-secondary" type="submit">Send</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       VIEW 3: ACTIVE GAME
+       ========================================================= -->
+  <section id="view-game" class="view game-view hidden">
+    <header class="game-topbar">
+      <div class="game-topbar-left">
+        <div id="game-timer" class="timer-pill" aria-label="Time remaining">--</div>
+        <div class="round-pill">Round <strong id="game-round">1</strong>/<span id="game-max-rounds">3</span></div>
+      </div>
+
+      <div class="word-banner">
+        <span id="word-banner-label" class="word-label">GET READY</span>
+        <div id="word-banner-text" class="word-text">Waiting...</div>
+      </div>
+
+      <div class="game-topbar-right">
+        <button id="btn-game-mute" class="btn btn-sm btn-ghost" type="button" aria-label="Toggle sound">
+          <span class="mute-label">Sound On</span>
+        </button>
+        <button id="btn-game-leave" class="btn btn-sm btn-danger-ghost" type="button">Leave</button>
+      </div>
+    </header>
+
+    <div class="game-grid">
+      <!-- Scoreboard -->
+      <aside class="card scoreboard-panel" aria-label="Scoreboard">
+        <div id="game-players-list" class="scoreboard-list"></div>
+      </aside>
+
+      <!-- Canvas & Overlays -->
+      <main class="canvas-column">
+        <div class="canvas-stage">
+          <canvas id="draw-canvas" width="800" height="600" aria-label="Drawing canvas"></canvas>
+
+          <!-- Overlay: Word Selection -->
+          <div id="overlay-word-select" class="stage-overlay hidden">
+            <div class="overlay-card">
+              <div id="word-select-drawer-view" class="hidden">
+                <h3>Pick a word to draw!</h3>
+                <p class="muted-note">Auto-picks when the timer runs out</p>
+                <div id="word-choices-container" class="word-choices"></div>
+              </div>
+              <div id="word-select-wait-view" class="hidden">
+                <div class="spinner-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+                <h3><span id="choosing-player-name">Player</span> is choosing a word...</h3>
+                <p class="muted-note">Get ready to guess!</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Overlay: Turn End -->
+          <div id="overlay-turn-end" class="stage-overlay hidden">
+            <div class="overlay-card turn-end-card">
+              <p id="turn-end-reason" class="overlay-eyebrow">TIME'S UP!</p>
+              <h3>The word was <span id="turn-end-word" class="revealed-word">---</span></h3>
+              <div id="turn-end-scores" class="turn-score-list"></div>
+            </div>
+          </div>
+
+          <!-- Overlay: Game End -->
+          <div id="overlay-game-end" class="stage-overlay hidden">
+            <div class="overlay-card game-end-card">
+              <p class="overlay-eyebrow">GAME OVER</p>
+              <h3>Final Standings</h3>
+              <div id="podium-container" class="podium-grid"></div>
+              <div id="final-leaderboard" class="final-list"></div>
+              <div class="game-end-actions">
+                <button id="btn-play-again" class="btn btn-primary btn-lg hidden" type="button">
+                  Play Again
+                </button>
+                <p id="play-again-wait" class="muted-note hidden">Waiting for host to start a new game...</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Drawing Toolbar (active drawer only) -->
+        <div id="draw-toolbar" class="card toolbar hidden" aria-label="Drawing tools">
+          <div class="toolbar-row">
+            <div class="tool-group" role="group" aria-label="Tools">
+              <button class="tool-btn active" data-tool="brush" type="button" title="Brush (B)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z"/><path d="M4 20c1.5-2 2.5-3 4-3"/></svg>
+              </button>
+              <button class="tool-btn" data-tool="eraser" type="button" title="Eraser (E)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>
+              </button>
+              <button class="tool-btn" data-tool="fill" type="button" title="Fill Bucket (G)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 11-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11Z"/><path d="m5 2 5 5"/><path d="M2 13h15"/><path d="M22 20a2 2 0 1 1-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4Z"/></svg>
+              </button>
+            </div>
+
+            <div class="toolbar-divider"></div>
+
+            <div id="brush-size-group" class="size-group" role="group" aria-label="Brush size"></div>
+
+            <div class="toolbar-divider"></div>
+
+            <div class="action-group">
+              <button id="btn-undo" class="tool-btn" type="button" title="Undo (Ctrl+Z)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+              </button>
+              <button id="btn-clear" class="tool-btn danger" type="button" title="Clear Canvas">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div id="color-palette" class="palette-row" role="group" aria-label="Color palette"></div>
+        </div>
+
+        <div id="guesser-hint-bar" class="guesser-hint-bar hidden">
+          You are guessing! Type your answer in the chat.
+        </div>
+      </main>
+
+      <!-- Chat / Guess panel -->
+      <aside class="card chat-panel" aria-label="Chat and guesses">
+        <div id="game-chat-messages" class="chat-feed"></div>
+        <form id="game-chat-form" class="chat-input-form">
+          <input
+            id="game-chat-input"
+            class="text-input"
+            type="text"
+            maxlength="120"
+            autocomplete="off"
+            placeholder="Type your guess here..."
+          />
+          <button id="game-chat-send" class="btn btn-primary" type="submit">Send</button>
+        </form>
+      </aside>
+    </div>
+  </section>
+
+  <!-- Floating Voice Chat Dock (Lobby & Game views) -->
+  <div id="voice-dock" class="voice-dock hidden" aria-label="Voice chat controls">
+    <div id="voice-popover" class="card voice-popover hidden">
+      <div class="voice-popover-header">
+        <strong>Voice Chat</strong>
+        <button id="btn-voice-popover-close" class="voice-mini-btn" type="button" aria-label="Close voice settings">✕</button>
+      </div>
+      <div class="voice-volume-row">
+        <label for="voice-master-volume">Voice Volume</label>
+        <input id="voice-master-volume" type="range" min="0" max="100" value="85" />
+        <span id="voice-master-volume-val">85%</span>
+      </div>
+      <div id="voice-peers-list" class="voice-peers-list"></div>
+      <p class="voice-popover-note">PTT key: hold <kbd>V</kbd> (when not typing)</p>
+    </div>
+
+    <div class="voice-bar">
+      <button id="btn-voice-join" class="btn btn-sm btn-primary" type="button">
+        <svg class="voice-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+        <span>Join Voice</span>
+      </button>
+
+      <div id="voice-active-controls" class="voice-active-controls hidden">
+        <button id="btn-voice-mute" class="btn btn-sm btn-ghost" type="button" title="Toggle mute">Mic On</button>
+        <button id="btn-voice-ptt" class="btn btn-sm btn-accent hidden" type="button" title="Hold to talk (or hold V)">Hold to Talk</button>
+        <button id="btn-voice-mode" class="btn btn-sm btn-ghost" type="button" title="Switch Open Mic / Push-to-Talk">Open</button>
+        <button id="btn-voice-deafen" class="btn btn-sm btn-ghost" type="button" title="Mute incoming voice">Hear On</button>
+        <button id="btn-voice-peers" class="btn btn-sm btn-ghost" type="button" title="Voice participants & volume">
+          <span id="voice-count-label">1</span> in voice
+        </button>
+        <button id="btn-voice-leave" class="btn btn-sm btn-danger-ghost" type="button" title="Leave voice chat">Leave</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

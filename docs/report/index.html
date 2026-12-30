@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DrawBoi — Test Reports Dashboard</title>
+  <link rel="stylesheet" href="./report-styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="page-header">
+      <div>
+        <h1>DrawBoi — Test Reports Dashboard</h1>
+        <p class="subtitle">Step-by-step verification reports: What Was Tested, What We Found, and What Needs To Be Updated.</p>
+      </div>
+      <div class="nav-links">
+        <a class="btn btn-primary" href="./step-00-setup.html">Run Step 00 Verification</a>
+      </div>
+    </header>
+
+    <div class="notice">
+      <strong>Local Python Server Tip:</strong> Run <code>python -m http.server 8000</code> from the <code>DrawBoi/</code> root folder and visit
+      <code>http://localhost:8000/docs/report/index.html</code> (or run inside <code>docs/report/</code> and visit <code>http://localhost:8000/</code>).
+    </div>
+
+    <section id="dashboard-stats" class="summary-grid"></section>
+
+    <section class="card">
+      <h2>Step Test Reports</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Step</th>
+            <th>Title</th>
+            <th>Date</th>
+            <th>Status</th>
+            <th>Summary</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="reports-tbody"></tbody>
+      </table>
+    </section>
+
+    <section id="inline-md-card" class="card" style="display: none;">
+      <div class="toolbar">
+        <h2 id="inline-md-title" style="margin-right: auto;">Markdown Report</h2>
+        <button id="close-md-btn" class="btn">Close</button>
+      </div>
+      <pre id="inline-md-content" class="md-preview"></pre>
+    </section>
+  </div>
+
+  <script type="module">
+    async function loadDashboard() {
+      const tbody = document.getElementById("reports-tbody");
+      const statsEl = document.getElementById("dashboard-stats");
+      const inlineCard = document.getElementById("inline-md-card");
+      const inlineTitle = document.getElementById("inline-md-title");
+      const inlineContent = document.getElementById("inline-md-content");
+
+      document.getElementById("close-md-btn").onclick = () => {
+        inlineCard.style.display = "none";
+      };
+
+      try {
+        const res = await fetch("./reports.json");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const reports = data.reports || [];
+
+        const passed = reports.filter((r) => r.status === "pass").length;
+        const warned = reports.filter((r) => r.status === "warn").length;
+        const failed = reports.filter((r) => r.status === "fail").length;
+
+        statsEl.replaceChildren(
+          makeStat("Total Steps", String(reports.length)),
+          makeStat("Passed", String(passed)),
+          makeStat("Warnings", String(warned)),
+          makeStat("Failed", String(failed))
+        );
+
+        const rows = reports.map((r) => {
+          const tr = document.createElement("tr");
+
+          const tdStep = document.createElement("td");
+          const codeEl = document.createElement("code");
+          codeEl.textContent = r.stepId;
+          tdStep.appendChild(codeEl);
+
+          const tdTitle = document.createElement("td");
+          tdTitle.textContent = r.title;
+
+          const tdDate = document.createElement("td");
+          tdDate.textContent = r.date;
+
+          const tdStatus = document.createElement("td");
+          const badge = document.createElement("span");
+          badge.className = `badge badge-${r.status}`;
+          badge.textContent = r.status.toUpperCase();
+          tdStatus.appendChild(badge);
+
+          const tdSummary = document.createElement("td");
+          tdSummary.textContent = r.summary;
+
+          const tdActions = document.createElement("td");
+          const htmlLink = document.createElement("a");
+          htmlLink.className = "btn";
+          htmlLink.href = r.htmlFile;
+          htmlLink.textContent = "Open HTML Test";
+          htmlLink.style.marginRight = "6px";
+
+          const mdBtn = document.createElement("button");
+          mdBtn.className = "btn";
+          mdBtn.textContent = "View MD";
+          mdBtn.onclick = async () => {
+            const mdRes = await fetch(r.markdownFile);
+            inlineTitle.textContent = `${r.stepId} (${r.markdownFile})`;
+            inlineContent.textContent = mdRes.ok
+              ? await mdRes.text()
+              : "Unable to load Markdown file.";
+            inlineCard.style.display = "block";
+            inlineCard.scrollIntoView({ behavior: "smooth" });
+          };
+
+          tdActions.append(htmlLink, mdBtn);
+          tr.append(tdStep, tdTitle, tdDate, tdStatus, tdSummary, tdActions);
+          return tr;
+        });
+
+        tbody.replaceChildren(...rows);
+      } catch (err) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 6;
+        td.textContent = `Could not load reports.json (${err.message}). Make sure you opened this page via http://localhost using python -m http.server.`;
+        tr.appendChild(td);
+        tbody.replaceChildren(tr);
+      }
+    }
+
+    function makeStat(label, value) {
+      const div = document.createElement("div");
+      div.className = "stat-card";
+      const l = document.createElement("div");
+      l.className = "stat-label";
+      l.textContent = label;
+      const v = document.createElement("div");
+      v.className = "stat-value";
+      v.textContent = value;
+      div.append(l, v);
+      return div;
+    }
+
+    loadDashboard();
+  </script>
+</body>
+</html>
