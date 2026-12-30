@@ -24,5 +24,7 @@ services:
         sync: false
       - key: TURN_CREDENTIAL
         sync: false
+      - key: TURN_PASSPHRASE
+        sync: false
       - key: FORCE_TURN_RELAY
         sync: false

@@ -1,9 +1,12 @@
+import { decryptTurnConfig, fetchEncryptedTurnBlob } from './turnCrypto.js';
+
 const FALLBACK_ICE_SERVERS = [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
 ];
 
 const MODE_STORAGE_KEY = 'drawboi_voice_mode';
 const VOLUME_STORAGE_KEY = 'drawboi_voice_volume';
+const PASSPHRASE_SESSION_KEY = 'drawboi_turn_passphrase';
 
 export class VoiceManager {
   constructor(socket, {
@@ -18,7 +21,10 @@ export class VoiceManager {
 
     this.rtcConfig = { iceServers: FALLBACK_ICE_SERVERS, iceTransportPolicy: 'all' };
     this.turnConfigured = false;
+    this.serverTurnConfigured = false;
+    this.encryptedTurnAvailable = false;
     this.iceProvider = 'stun-default';
+    this.unlockedTurnServer = null;
 
     this.myPlayerId = null;
     this.joined = false;
@@ -77,6 +83,9 @@ export class VoiceManager {
       pttActive: this.pttActive,
       masterVolume: this.masterVolume,
       turnConfigured: this.turnConfigured,
+      serverTurnConfigured: this.serverTurnConfigured,
+      encryptedTurnAvailable: this.encryptedTurnAvailable,
+      unlockedLocally: Boolean(this.unlockedTurnServer),
       iceProvider: this.iceProvider,
       peerCount: this.peers.size,
       peers: [...this.peers.entries()].map(([id, peer]) => ({
@@ -182,19 +191,87 @@ export class VoiceManager {
     }
   }
 
+  async unlockEncryptedTurn(passphrase, { persistInSession = true } = {}) {
+    const blob = await fetchEncryptedTurnBlob();
+    const decoded = await decryptTurnConfig(blob, passphrase);
+    const turnEntry = {
+      urls: decoded.urls,
+      ...(decoded.username ? { username: decoded.username } : {}),
+      ...(decoded.credential ? { credential: decoded.credential } : {}),
+    };
+    this.unlockedTurnServer = turnEntry;
+    this.rtcConfig = {
+      iceServers: [...FALLBACK_ICE_SERVERS, turnEntry],
+      iceTransportPolicy: 'all',
+    };
+    this.turnConfigured = true;
+    this.iceProvider = 'encrypted-passphrase';
+
+    if (persistInSession) {
+      try {
+        sessionStorage.setItem(PASSPHRASE_SESSION_KEY, String(passphrase));
+      } catch { /* ignore */ }
+    }
+    this._emitState();
+    return decoded;
+  }
+
+  lockEncryptedTurn() {
+    this.unlockedTurnServer = null;
+    try {
+      sessionStorage.removeItem(PASSPHRASE_SESSION_KEY);
+    } catch { /* ignore */ }
+    if (!this.serverTurnConfigured) {
+      this.rtcConfig = { iceServers: FALLBACK_ICE_SERVERS, iceTransportPolicy: 'all' };
+      this.turnConfigured = false;
+      this.iceProvider = 'stun-default';
+    }
+    this._emitState();
+  }
+
   async _loadIceConfig() {
     try {
       const res = await fetch('/api/ice-servers', { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
-      if (Array.isArray(data?.iceServers) && data.iceServers.length > 0) {
+      this.encryptedTurnAvailable = Boolean(data.encryptedTurnAvailable);
+      this.serverTurnConfigured = Boolean(data.turnConfigured);
+
+      if (data.turnConfigured && Array.isArray(data?.iceServers) && data.iceServers.length > 0) {
         this.rtcConfig = {
           iceServers: data.iceServers,
           iceTransportPolicy: data.iceTransportPolicy === 'relay' ? 'relay' : 'all',
         };
-        this.turnConfigured = Boolean(data.turnConfigured);
-        this.iceProvider = typeof data.provider === 'string' ? data.provider : 'stun-default';
+        this.turnConfigured = true;
+        this.iceProvider = typeof data.provider === 'string' ? data.provider : 'static-turn';
+        return;
       }
+
+      if (this.unlockedTurnServer) {
+        this.rtcConfig = {
+          iceServers: [...FALLBACK_ICE_SERVERS, this.unlockedTurnServer],
+          iceTransportPolicy: 'all',
+        };
+        this.turnConfigured = true;
+        this.iceProvider = 'encrypted-passphrase';
+        return;
+      }
+
+      if (this.encryptedTurnAvailable) {
+        try {
+          const savedPass = sessionStorage.getItem(PASSPHRASE_SESSION_KEY);
+          if (savedPass) {
+            await this.unlockEncryptedTurn(savedPass, { persistInSession: false });
+            return;
+          }
+        } catch {
+          try { sessionStorage.removeItem(PASSPHRASE_SESSION_KEY); } catch { /* ignore */ }
+        }
+      }
+
+      this.rtcConfig = { iceServers: FALLBACK_ICE_SERVERS, iceTransportPolicy: 'all' };
+      this.turnConfigured = false;
+      this.iceProvider = 'stun-default';
     } catch {
       this.rtcConfig = { iceServers: FALLBACK_ICE_SERVERS, iceTransportPolicy: 'all' };
       this.turnConfigured = false;

@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Encrypt TURN Config — DrawBoi</title>
+  <style>
+    :root {
+      --bg: #f6f1e7;
+      --surface: #ffffff;
+      --muted: #f2ede3;
+      --ink: #1e2430;
+      --ink-soft: #5b6474;
+      --primary: #2563eb;
+      --accent: #fde047;
+      --ok: #166534;
+      --ok-bg: #dcfce7;
+      --err: #991b1b;
+      --err-bg: #fee2e2;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+      background: var(--bg);
+      background-image: radial-gradient(#dfd6c5 1.5px, transparent 1.5px);
+      background-size: 22px 22px;
+      color: var(--ink);
+      margin: 0;
+      padding: 24px 16px;
+    }
+    .wrap { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .card {
+      background: var(--surface);
+      border: 2.5px solid var(--ink);
+      border-radius: 16px;
+      box-shadow: 0 4px 0 var(--ink);
+      padding: 20px;
+    }
+    h1 { margin: 0 0 8px; font-size: 1.5rem; }
+    p { color: var(--ink-soft); font-size: 0.94rem; line-height: 1.45; margin: 0 0 10px; }
+    label { display: block; font-size: 0.85rem; font-weight: 800; margin: 12px 0 4px; }
+    input, textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 2.5px solid var(--ink);
+      background: var(--surface);
+      color: var(--ink);
+      font-family: inherit;
+      font-weight: 600;
+      font-size: 0.94rem;
+    }
+    textarea { font-family: ui-monospace, SFMono-Regular, monospace; min-height: 160px; font-size: 0.84rem; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+    button {
+      padding: 10px 16px;
+      border-radius: 10px;
+      border: 2.5px solid var(--ink);
+      box-shadow: 0 2px 0 var(--ink);
+      font-weight: 800;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .primary { background: var(--primary); color: #fff; }
+    .accent { background: var(--accent); color: var(--ink); }
+    .secondary { background: var(--muted); color: var(--ink); }
+    .status {
+      margin-top: 12px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 0.9rem;
+      display: none;
+    }
+    .status.ok { display: block; background: var(--ok-bg); color: var(--ok); border: 2px solid #16a34a; }
+    .status.err { display: block; background: var(--err-bg); color: var(--err); border: 2px solid #991b1b; }
+    code { background: var(--muted); padding: 2px 6px; border-radius: 5px; border: 1px solid rgba(30,36,48,0.2); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Encrypt TURN Relay Config (DrawBoi)</h1>
+      <p>
+        Runs 100% locally in your browser using <strong>PBKDF2-SHA256 (250k) + AES-256-GCM</strong>
+        (same format as Who's the Spy). Nothing leaves your device.
+      </p>
+      <p>
+        Save the downloaded file as <code>public/turnConfig.enc.json</code> and push it safely to GitHub.
+        On Render, either let players unlock it with the passphrase in the Voice popover, <em>or</em>
+        set <code>TURN_PASSPHRASE</code> in Render Environment to decrypt it automatically server-side.
+      </p>
+
+      <label for="turn-url">TURN URLs (comma-separate multiple; <code>turn:</code> is auto-added if omitted)</label>
+      <input
+        id="turn-url"
+        type="text"
+        value="turn:free.expressturn.com:3478?transport=udp, turn:free.expressturn.com:3478?transport=tcp"
+      />
+
+      <label for="turn-user">Username</label>
+      <input id="turn-user" type="text" placeholder="ExpressTURN username" autocomplete="off" />
+
+      <label for="turn-pass">Credential / Password</label>
+      <input id="turn-pass" type="text" placeholder="ExpressTURN password" autocomplete="off" />
+
+      <label for="lock-passphrase">Secret Passphrase (4+ chars — share only with trusted players)</label>
+      <input id="lock-passphrase" type="password" placeholder="Choose a passphrase" autocomplete="new-password" />
+
+      <div class="row">
+        <button class="primary" id="btn-encrypt" type="button">Encrypt &amp; Generate JSON</button>
+        <button class="accent" id="btn-download" type="button" disabled>Download turnConfig.enc.json</button>
+        <button class="secondary" id="btn-verify" type="button" disabled>Verify Decrypt</button>
+      </div>
+      <div id="status" class="status"></div>
+    </div>
+
+    <div class="card">
+      <label for="output">Generated <code>public/turnConfig.enc.json</code></label>
+      <textarea id="output" readonly placeholder="Click Encrypt &amp; Generate JSON above..."></textarea>
+    </div>
+  </div>
+
+  <script type="module">
+    import { encryptTurnConfig, decryptTurnConfig, normalizeTurnUrls } from '../public/js/turnCrypto.js';
+
+    const statusEl = document.getElementById('status');
+    const outputEl = document.getElementById('output');
+    const downloadBtn = document.getElementById('btn-download');
+    const verifyBtn = document.getElementById('btn-verify');
+    let lastPayload = null;
+
+    function setStatus(msg, isErr = false) {
+      statusEl.textContent = msg;
+      statusEl.className = `status ${isErr ? 'err' : 'ok'}`;
+    }
+
+    document.getElementById('btn-encrypt').addEventListener('click', async () => {
+      try {
+        const urls = normalizeTurnUrls(document.getElementById('turn-url').value);
+        const username = document.getElementById('turn-user').value.trim();
+        const credential = document.getElementById('turn-pass').value.trim();
+        const passphrase = document.getElementById('lock-passphrase').value;
+
+        lastPayload = await encryptTurnConfig({ urls, username, credential }, passphrase);
+        outputEl.value = JSON.stringify(lastPayload, null, 2);
+        downloadBtn.disabled = false;
+        verifyBtn.disabled = false;
+        setStatus('Encrypted! Download and save to public/turnConfig.enc.json.');
+      } catch (err) {
+        setStatus(err.message || String(err), true);
+      }
+    });
+
+    downloadBtn.addEventListener('click', () => {
+      if (!lastPayload) return;
+      const blob = new Blob([JSON.stringify(lastPayload, null, 2) + '\n'], {
+        type: 'application/json',
+      });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'turnConfig.enc.json';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    verifyBtn.addEventListener('click', async () => {
+      if (!lastPayload) return;
+      try {
+        const passphrase = document.getElementById('lock-passphrase').value;
+        const decoded = await decryptTurnConfig(lastPayload, passphrase);
+        setStatus(`Verified OK! Decoded URL(s): ${decoded.urls.join(', ')}`);
+      } catch (err) {
+        setStatus(err.message || String(err), true);
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,8 +1,15 @@
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
 const DEFAULT_STUN_SERVERS = [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
 ];
+
+const DEFAULT_ENCRYPTED_TURN_PATH = path.join(__dirname, '..', '..', 'public', 'turnConfig.enc.json');
+const DEFAULT_ITERATIONS = 250_000;
 
 function parseList(raw) {
   if (typeof raw !== 'string') return [];
@@ -10,6 +17,17 @@ function parseList(raw) {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+}
+
+/**
+ * Ensures TURN URLs always include a scheme (adds `turn:` if user pasted bare `host:port`).
+ */
+function normalizeTurnUrls(rawUrls) {
+  const list = Array.isArray(rawUrls) ? rawUrls : parseList(String(rawUrls || ''));
+  return list
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .map((u) => (/^(stun|turn|turns):/i.test(u) ? u : `turn:${u}`));
 }
 
 function hasTurnServer(iceServers) {
@@ -26,7 +44,7 @@ function buildStaticIceServers(env = process.env) {
     ? [{ urls: stunUrls }]
     : [...DEFAULT_STUN_SERVERS];
 
-  const turnUrls = parseList(env.TURN_URLS);
+  const turnUrls = normalizeTurnUrls(env.TURN_URLS);
   if (turnUrls.length > 0) {
     const turnEntry = { urls: turnUrls };
     if (env.TURN_USERNAME) turnEntry.username = String(env.TURN_USERNAME);
@@ -35,6 +53,69 @@ function buildStaticIceServers(env = process.env) {
   }
 
   return servers;
+}
+
+/**
+ * Node-side decryption matching Web Crypto PBKDF2-SHA256 + AES-256-GCM
+ * produced by `public/js/turnCrypto.js` / `tools/encrypt-turn.html`.
+ */
+function decryptTurnPayloadNode(payload, passphrase) {
+  if (!passphrase) {
+    throw new Error('TURN passphrase is required.');
+  }
+  if (!payload?.salt || !payload?.iv || !payload?.ciphertext) {
+    throw new Error('Encrypted TURN file is missing required fields.');
+  }
+
+  const salt = Buffer.from(payload.salt, 'base64');
+  const iv = Buffer.from(payload.iv, 'base64');
+  const combined = Buffer.from(payload.ciphertext, 'base64');
+  if (combined.length <= 16) {
+    throw new Error('Encrypted TURN ciphertext is invalid.');
+  }
+
+  // Web Crypto AES-GCM appends the 16-byte auth tag to the end of ciphertext.
+  const tag = combined.subarray(combined.length - 16);
+  const encrypted = combined.subarray(0, combined.length - 16);
+  const iterations = Number(payload.iterations) || DEFAULT_ITERATIONS;
+
+  const key = crypto.pbkdf2Sync(String(passphrase), salt, iterations, 32, 'sha256');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAuthTag(tag);
+
+  let decrypted;
+  try {
+    decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
+  } catch {
+    throw new Error('Wrong TURN_PASSPHRASE (or corrupted turnConfig.enc.json).');
+  }
+
+  const parsed = JSON.parse(decrypted);
+  const urls = normalizeTurnUrls(parsed?.urls);
+  if (urls.length === 0) {
+    throw new Error('Decrypted TURN config has no valid URLs.');
+  }
+
+  return {
+    urls,
+    username: String(parsed.username || ''),
+    credential: String(parsed.credential || ''),
+  };
+}
+
+function loadEncryptedTurnFromFile(encryptedTurnPath, passphrase) {
+  if (!encryptedTurnPath || !fs.existsSync(encryptedTurnPath)) return null;
+  const raw = fs.readFileSync(encryptedTurnPath, 'utf8');
+  const payload = JSON.parse(raw);
+  const decoded = decryptTurnPayloadNode(payload, passphrase);
+  return [
+    ...DEFAULT_STUN_SERVERS,
+    {
+      urls: decoded.urls,
+      ...(decoded.username ? { username: decoded.username } : {}),
+      ...(decoded.credential ? { credential: decoded.credential } : {}),
+    },
+  ];
 }
 
 /**
@@ -93,13 +174,15 @@ async function fetchCloudflareIceServers(env, fetchImpl) {
  * Creates a cached ICE server provider supporting:
  * 1. Cloudflare Calls/Realtime TURN (CLOUDFLARE_TURN_KEY_ID + CLOUDFLARE_TURN_API_TOKEN)
  * 2. Metered.ca dynamic TURN (METERED_DOMAIN + METERED_API_KEY)
- * 3. Static TURN/STUN env vars (TURN_URLS + TURN_USERNAME + TURN_CREDENTIAL, STUN_URLS)
- * 4. Default Google STUN fallback
+ * 3. Encrypted `public/turnConfig.enc.json` decrypted via `TURN_PASSPHRASE` env var
+ * 4. Static TURN/STUN env vars (TURN_URLS + TURN_USERNAME + TURN_CREDENTIAL, STUN_URLS)
+ * 5. Default Google STUN fallback
  */
 function createIceServerProvider({
   env = process.env,
   fetchImpl = globalThis.fetch,
   cacheTtlMs = 5 * 60_000,
+  encryptedTurnPath = DEFAULT_ENCRYPTED_TURN_PATH,
 } = {}) {
   let cache = null;
   let cacheExpiresAt = 0;
@@ -110,6 +193,7 @@ function createIceServerProvider({
       return cache;
     }
 
+    const encryptedTurnAvailable = Boolean(encryptedTurnPath && fs.existsSync(encryptedTurnPath));
     const iceTransportPolicy = String(env.FORCE_TURN_RELAY || '').toLowerCase() === 'true'
       ? 'relay'
       : 'all';
@@ -137,7 +221,17 @@ function createIceServerProvider({
       }
     }
 
-    // Priority 3: Static TURN/STUN env vars (or default Google STUN)
+    // Priority 3: Encrypted turnConfig.enc.json with server TURN_PASSPHRASE
+    if (!iceServers && encryptedTurnAvailable && env.TURN_PASSPHRASE) {
+      try {
+        iceServers = loadEncryptedTurnFromFile(encryptedTurnPath, env.TURN_PASSPHRASE);
+        if (iceServers) provider = 'encrypted-server';
+      } catch (err) {
+        console.warn(`[voice] Encrypted TURN decryption failed, falling back: ${err.message}`);
+      }
+    }
+
+    // Priority 4: Static TURN/STUN env vars (or default Google STUN)
     if (!iceServers) {
       iceServers = buildStaticIceServers(env);
       provider = hasTurnServer(iceServers) ? 'static-turn' : 'stun-default';
@@ -147,12 +241,12 @@ function createIceServerProvider({
       iceServers,
       iceTransportPolicy: hasTurnServer(iceServers) ? iceTransportPolicy : 'all',
       turnConfigured: hasTurnServer(iceServers),
+      encryptedTurnAvailable,
       provider,
     };
 
     cache = config;
-    // Cache shorter if falling back unexpectedly; normal TTL when configured cleanly.
-    const ttl = (provider === 'stun-default' && (env.CLOUDFLARE_TURN_KEY_ID || env.METERED_API_KEY))
+    const ttl = (provider === 'stun-default' && (env.CLOUDFLARE_TURN_KEY_ID || env.METERED_API_KEY || env.TURN_PASSPHRASE))
       ? 30_000
       : cacheTtlMs;
     cacheExpiresAt = now + ttl;
@@ -163,7 +257,9 @@ function createIceServerProvider({
 
 module.exports = {
   DEFAULT_STUN_SERVERS,
+  normalizeTurnUrls,
   hasTurnServer,
   buildStaticIceServers,
+  decryptTurnPayloadNode,
   createIceServerProvider,
 };

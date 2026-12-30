@@ -144,6 +144,9 @@ const els = {
   voiceMasterVolume: document.getElementById('voice-master-volume'),
   voiceMasterVolumeVal: document.getElementById('voice-master-volume-val'),
   voicePeersList: document.getElementById('voice-peers-list'),
+  voiceUnlockBox: document.getElementById('voice-unlock-box'),
+  voicePassphraseInput: document.getElementById('voice-passphrase-input'),
+  btnVoiceUnlock: document.getElementById('btn-voice-unlock'),
   voiceRelayStatus: document.getElementById('voice-relay-status'),
   btnVoiceJoin: document.getElementById('btn-voice-join'),
   voiceActiveControls: document.getElementById('voice-active-controls'),
@@ -644,7 +647,13 @@ function renderVoiceDock() {
   if (els.voiceRelayStatus) {
     els.voiceRelayStatus.textContent = v.turnConfigured
       ? `Relay: TURN active (${v.iceProvider})`
-      : 'Relay: STUN only (add TURN env vars for strict Wi-Fi)';
+      : (v.encryptedTurnAvailable
+        ? 'Relay: STUN only — enter passphrase to unlock TURN'
+        : 'Relay: STUN only (add TURN env vars for strict Wi-Fi)');
+  }
+  if (els.voiceUnlockBox) {
+    const showUnlock = Boolean(v.encryptedTurnAvailable && !v.serverTurnConfigured && !v.unlockedLocally);
+    els.voiceUnlockBox.classList.toggle('hidden', !showUnlock);
   }
 
   renderVoicePeersList();
@@ -668,6 +677,27 @@ function bindVoiceEvents() {
   });
   els.voiceMasterVolume.addEventListener('input', () => {
     voice.setMasterVolume(Number(els.voiceMasterVolume.value) / 100);
+  });
+  els.btnVoiceUnlock?.addEventListener('click', async () => {
+    const passphrase = els.voicePassphraseInput?.value || '';
+    try {
+      await voice.unlockEncryptedTurn(passphrase);
+      if (els.voicePassphraseInput) els.voicePassphraseInput.value = '';
+      showToast(
+        voice.getState().joined
+          ? 'TURN relay unlocked! Rejoin voice to apply.'
+          : 'TURN relay unlocked!',
+        'success',
+      );
+    } catch (err) {
+      showToast(err.message || 'Could not unlock relay.', 'error');
+    }
+  });
+  els.voicePassphraseInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      els.btnVoiceUnlock?.click();
+    }
   });
 
   // On-screen Hold-to-Talk button (mouse + touch)

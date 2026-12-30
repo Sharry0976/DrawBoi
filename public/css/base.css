@@ -561,6 +561,19 @@ h1, h2, h3, h4 {
   text-align: center;
 }
 
+.voice-unlock-box {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.voice-unlock-box .text-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  font-size: 0.82rem;
+}
+
 .voice-popover-note kbd {
   padding: 1px 6px;
   border: 1.5px solid var(--ink);
